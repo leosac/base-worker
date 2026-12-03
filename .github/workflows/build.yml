@@ -5,7 +5,7 @@ on:
     branches: ['**']
     tags: ['**']
   pull_request:
-    branches: [ master, develop ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
