@@ -25,7 +25,12 @@ permissions:
   id-token: write
 
 jobs:
+  configuration:
+    uses: leosac/github-actions/.github/workflows/load-config.yml@main
+    with:
+      channel: release
   promote:
+    needs: configuration
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -35,14 +40,15 @@ jobs:
     with:
       build-run-id: ${{ github.event.workflow_run.id && format('{0}', github.event.workflow_run.id) || inputs.build-run-id }}
       tag: ${{ inputs.tag || '' }}
-      solution: CredentialProvisioning.Worker.sln
-      dotnet-version: '10.0.x'
+      solution: ${{ needs.configuration.outputs.solution }}
+      runner: windows-latest
+      dotnet-version: ${{ needs.configuration.outputs.dotnet-version }}
       environment: publish
       sign: false
       prepare-only: true
 
   publish:
-    needs: promote
+    needs: [configuration, promote]
     if: needs.promote.result == 'success' && needs.promote.outputs.tag != ''
     runs-on: ubuntu-latest
     concurrency:
