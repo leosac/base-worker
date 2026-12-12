@@ -58,6 +58,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      pull-requests: read
       id-token: write
     steps:
       - name: Publish verified release
