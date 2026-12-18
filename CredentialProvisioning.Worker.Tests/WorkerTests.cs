@@ -40,6 +40,12 @@ public sealed class WorkerTests
             CreateCredentialContext(templateId, template, credential);
         protected override CredentialContext<TestTemplate> CreateCredentialContext(string templateId, TestTemplate template, IList<WorkerCredentialBase> credentials) =>
             new() { TemplateId = templateId, TemplateContent = template, Credentials = credentials.ToArray() };
+        public CredentialFragmentTemplateParameter[]? LastParameters { get; private set; }
+        protected override CredentialContext<TestTemplate> CreateCredentialContext(string templateId, TestTemplate template, IList<WorkerCredentialBase> credentials, CredentialFragmentTemplateParameter[]? parameters)
+        {
+            LastParameters = parameters;
+            return base.CreateCredentialContext(templateId, template, credentials, parameters);
+        }
         protected override CredentialProcess<TestTemplate> CreateProcess() => new TestProcess();
         protected override string? GenerateCompletionToken(IDictionary<string, object> data)
         {
@@ -114,6 +120,30 @@ public sealed class WorkerTests
         CollectionAssert.AreEqual(new[] { first, second }, multiple.CredentialContext!.Credentials);
         CollectionAssert.AreEqual(new[] { second }, direct.Credentials);
         Assert.AreEqual("template", direct.TemplateContent!.Value);
+    }
+
+    [TestMethod]
+    public void QueuedProcess_PassesTheVariantParametersToTheContext()
+    {
+        var worker = new TestWorker();
+        worker.LoadTemplate("id", new TestTemplate { Value = "content" }, 1);
+        var parameters = new[] { new CredentialFragmentTemplateParameter { Name = "appAid", Value = "123" } };
+        worker.LoadTemplateVariant("id", "variant", parameters);
+
+        var withVariant = worker.Queue.Add("id", Credential(), "variant");
+        Assert.IsNotNull(worker.InitializeProcess(withVariant));
+        Assert.AreSame(parameters, worker.LastParameters);
+
+        var unknownVariant = worker.Queue.Add("id", Credential(), "other");
+        Assert.IsNotNull(worker.InitializeProcess(unknownVariant));
+        Assert.IsNull(worker.LastParameters);
+
+        var withoutVariant = worker.Queue.Add("id", Credential());
+        Assert.IsNotNull(worker.InitializeProcess(withoutVariant));
+        Assert.IsNull(worker.LastParameters);
+
+        worker.InitializeProcess("id", new[] { Credential() }, "variant");
+        Assert.AreSame(parameters, worker.LastParameters);
     }
 
     [TestMethod]

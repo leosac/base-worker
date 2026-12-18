@@ -79,12 +79,15 @@ namespace Leosac.CredentialProvisioning.Worker
 
         public CredentialFragmentTemplateParameter[]? GetTemplateVariantParameters(string templateId, string variantCode)
         {
-            var tpl = _templates.FirstOrDefault(t => t.Id == templateId);
-            if (tpl != null)
+            lock (_templates)
             {
-                return tpl.Variants?.Where(v => v.Code == variantCode).Select(v => v.Parameters).FirstOrDefault();
+                var tpl = _templates.FirstOrDefault(t => t.Id == templateId);
+                if (tpl != null)
+                {
+                    return tpl.Variants?.Where(v => v.Code == variantCode).Select(v => v.Parameters).FirstOrDefault();
+                }
+                return null;
             }
-            return null;
         }
 
         public string[] GetTemplates()
@@ -99,6 +102,17 @@ namespace Leosac.CredentialProvisioning.Worker
 
         protected abstract CredentialContext<T> CreateCredentialContext(string templateId, T template, IList<WorkerCredentialBase> credentials);
 
+        /// <summary>
+        /// Create the credential context with the template variant parameters.
+        /// </summary>
+        /// <remarks>
+        /// Override it to use the parameters, the default implementation ignores them for backward compatibility.
+        /// </remarks>
+        protected virtual CredentialContext<T> CreateCredentialContext(string templateId, T template, IList<WorkerCredentialBase> credentials, CredentialFragmentTemplateParameter[]? parameters)
+        {
+            return CreateCredentialContext(templateId, template, credentials);
+        }
+
         protected abstract CredentialProcess<T> CreateProcess();
 
         public CredentialProcess<T> InitializeProcess(string templateId, WorkerCredentialBase credential)
@@ -108,8 +122,19 @@ namespace Leosac.CredentialProvisioning.Worker
 
         public CredentialProcess<T> InitializeProcess(string templateId, IList<WorkerCredentialBase> credentials)
         {
+            return InitializeProcess(templateId, credentials, null);
+        }
+
+        public CredentialProcess<T> InitializeProcess(string templateId, IList<WorkerCredentialBase> credentials, string? variantCode)
+        {
+            CredentialFragmentTemplateParameter[]? parameters = null;
+            if (!string.IsNullOrEmpty(variantCode))
+            {
+                parameters = GetTemplateVariantParameters(templateId, variantCode);
+            }
+
             var process = CreateProcess();
-            process.CredentialContext = CreateCredentialContext(templateId, GetTemplate(templateId), credentials);
+            process.CredentialContext = CreateCredentialContext(templateId, GetTemplate(templateId), credentials, parameters);
             Processes.Add(process.Id, process);
             return process;
         }
@@ -122,7 +147,7 @@ namespace Leosac.CredentialProvisioning.Worker
                 return null;
             }
             
-            var process = InitializeProcess(item.TemplateId, item.Credential);
+            var process = InitializeProcess(item.TemplateId, new[] { item.Credential }, item.VariantCode);
             process.CredentialCompleted += (sender, e) =>
             {
                 return Task.Run(() =>
