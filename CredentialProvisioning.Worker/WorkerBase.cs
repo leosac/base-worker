@@ -65,6 +65,44 @@ namespace Leosac.CredentialProvisioning.Worker
             }
         }
 
+        /// <summary>
+        /// Loads and removes several templates at once (e.g. a provisioning bundle): no process sees a mix of the former and new sets.
+        /// A process already started keeps the template it started with.
+        /// </summary>
+        public void ApplyTemplates(IEnumerable<TemplateContainer<T>> load, IEnumerable<string> remove)
+        {
+            lock (_templates)
+            {
+                var removed = new HashSet<string>(remove);
+                foreach (var container in load)
+                {
+                    removed.Add(container.Id);
+                }
+                foreach (var old in _templates.Where(t => removed.Contains(t.Id)).ToList())
+                {
+                    _templates.Remove(old);
+                }
+                foreach (var container in load)
+                {
+                    _templates.Add(container);
+                }
+            }
+        }
+
+        public bool RemoveTemplate(string templateId)
+        {
+            lock (_templates)
+            {
+                var tpl = _templates.FirstOrDefault(t => t.Id == templateId);
+                return tpl != null && _templates.Remove(tpl);
+            }
+        }
+
+        private int _activeProcesses;
+
+        /// <summary>Processes initialized and not completed yet: 0 when the worker is idle (a process never run stays counted).</summary>
+        public int ActiveProcessCount => Volatile.Read(ref _activeProcesses);
+
         public T? GetTemplate(string templateId, long? revision = null)
         {
             var tpl = _templates.Where(t => t.Id == templateId).FirstOrDefault();
@@ -136,6 +174,16 @@ namespace Leosac.CredentialProvisioning.Worker
             var process = CreateProcess();
             process.CredentialContext = CreateCredentialContext(templateId, GetTemplate(templateId), credentials, parameters);
             Processes.Add(process.Id, process);
+            Interlocked.Increment(ref _activeProcesses);
+            var completed = 0;
+            process.ProcessCompleted += (sender, e) =>
+            {
+                if (Interlocked.Exchange(ref completed, 1) == 0)
+                {
+                    Interlocked.Decrement(ref _activeProcesses);
+                }
+                return Task.CompletedTask;
+            };
             return process;
         }
 
